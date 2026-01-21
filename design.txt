@@ -1,0 +1,396 @@
+A. Styles (src/App.css)
+This CSS replicates the clean, white/gray aesthetic seen in your PDF (e.g., ).
+
+CSS
+
+/* src/App.css */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+body { margin: 0; font-family: 'Inter', sans-serif; background-color: #f8f9fa; color: #333; }
+.app-layout { display: flex; flex-direction: column; height: 100vh; }
+
+/* Header */
+.header {
+  height: 60px; background: #fff; border-bottom: 1px solid #e0e0e0;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 24px;
+}
+.header h2 { font-size: 18px; font-weight: 600; color: #1a1a1a; margin: 0; }
+.header-actions { display: flex; gap: 12px; }
+
+/* Buttons */
+.btn { border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.btn-primary { background: #2563eb; color: white; }
+.btn-secondary { background: #e0e0e0; color: #333; }
+
+/* Main Workspace */
+.workspace { display: flex; flex: 1; overflow: hidden; }
+
+/* Sidebar (Component Library) */
+.sidebar {
+  width: 260px; background: #fff; border-right: 1px solid #e0e0e0; padding: 20px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.sidebar-item {
+  padding: 12px; background: #fff; border: 1px solid #d1d5db; border-radius: 8px;
+  cursor: grab; display: flex; align-items: center; gap: 10px; font-size: 14px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05); transition: all 0.2s;
+}
+.sidebar-item:hover { border-color: #2563eb; color: #2563eb; }
+
+/* React Flow Canvas */
+.canvas-area { flex: 1; background: #f3f4f6; position: relative; }
+
+/* Config Panel (Right Side) */
+.config-panel {
+  width: 320px; background: #fff; border-left: 1px solid #e0e0e0; padding: 20px;
+  overflow-y: auto;
+}
+.config-section { margin-bottom: 20px; }
+.config-label { display: block; font-size: 12px; color: #6b7280; margin-bottom: 6px; font-weight: 500; }
+.config-input, .config-select, .config-textarea {
+  width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px;
+  font-size: 14px; margin-bottom: 12px; box-sizing: border-box;
+}
+.config-textarea { min-height: 100px; resize: vertical; }
+
+/* Chat Modal */
+.chat-overlay {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.5); z-index: 1000;
+  display: flex; justify-content: center; align-items: center;
+}
+.chat-box {
+  width: 450px; height: 600px; background: white; border-radius: 12px;
+  display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
+}
+.chat-header {
+  padding: 16px; border-bottom: 1px solid #e0e0e0; font-weight: 600;
+  display: flex; justify-content: space-between; align-items: center; background: #fff;
+}
+.chat-history { flex: 1; padding: 20px; overflow-y: auto; background: #f9fafb; display: flex; flex-direction: column; gap: 12px; }
+.message { padding: 10px 14px; border-radius: 8px; max-width: 80%; font-size: 14px; line-height: 1.4; }
+.message.user { align-self: flex-end; background: #2563eb; color: white; border-bottom-right-radius: 2px; }
+.message.ai { align-self: flex-start; background: #fff; border: 1px solid #e0e0e0; border-bottom-left-radius: 2px; }
+.chat-input { padding: 16px; border-top: 1px solid #e0e0e0; display: flex; gap: 10px; background: #fff; }
+.chat-input input { flex: 1; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; }
+B. Main Application Code (src/App.js)
+This single file contains the Logic, Sidebar, Canvas, Config Panel, and Chat Modal components to make it easy to copy-paste and run.
+
+JavaScript
+
+import React, { useState, useCallback, useRef } from 'react';
+import ReactFlow, {
+  ReactFlowProvider,
+  addEdge,
+  useNodesState,
+  useEdgesState,
+  Controls,
+  Background,
+  Handle,
+  Position
+} from 'reactflow';
+import 'reactflow/dist/style.css';
+import { 
+  MessageSquare, 
+  Database, 
+  Bot, 
+  ArrowRightCircle, 
+  X, 
+  Send,
+  Save,
+  Play
+} from 'lucide-react';
+import './App.css';
+
+// --- Custom Node Components to match PDF Design --- //
+const CustomNode = ({ data, icon: Icon, label }) => (
+  <div style={{ 
+    padding: '10px 15px', 
+    background: 'white', 
+    border: '1px solid #ccc', 
+    borderRadius: '8px', 
+    minWidth: '150px',
+    boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
+    display: 'flex', alignItems: 'center', gap: '8px'
+  }}>
+    <Handle type="target" position={Position.Left} style={{ background: '#555' }} />
+    <div style={{ background: '#eff6ff', padding: '6px', borderRadius: '6px', color: '#2563eb' }}>
+      <Icon size={16} />
+    </div>
+    <div>
+      <div style={{ fontSize: '14px', fontWeight: '600' }}>{label}</div>
+      <div style={{ fontSize: '10px', color: '#666' }}>{data.subtext || 'Configure...'}</div>
+    </div>
+    <Handle type="source" position={Position.Right} style={{ background: '#555' }} />
+  </div>
+);
+
+const nodeTypes = {
+  customInput: (props) => <CustomNode {...props} icon={MessageSquare} label="User Query" />,
+  customLLM: (props) => <CustomNode {...props} icon={Bot} label="LLM Engine" />,
+  customKB: (props) => <CustomNode {...props} icon={Database} label="Knowledge Base" />,
+  customOutput: (props) => <CustomNode {...props} icon={ArrowRightCircle} label="Output" />,
+};
+
+// --- Main Application --- //
+const App = () => {
+  const reactFlowWrapper = useRef(null);
+  const [nodes, setNodes, onNodesChange] = useNodesState([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const [reactFlowInstance, setReactFlowInstance] = useState(null);
+  const [selectedNode, setSelectedNode] = useState(null);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  
+  // Chat State
+  const [chatHistory, setChatHistory] = useState([
+    { role: 'ai', content: 'Hi! I am your GenAI Stack assistant. Build a flow and ask me anything.' }
+  ]);
+  const [query, setQuery] = useState('');
+
+  // 1. Drag & Drop Logic
+  const onDragStart = (event, nodeType, label) => {
+    event.dataTransfer.setData('application/reactflow', nodeType);
+    event.dataTransfer.setData('application/label', label);
+    event.dataTransfer.effectAllowed = 'move';
+  };
+
+  const onDrop = useCallback(
+    (event) => {
+      event.preventDefault();
+      const type = event.dataTransfer.getData('application/reactflow');
+      const label = event.dataTransfer.getData('application/label');
+
+      if (!type) return;
+
+      const position = reactFlowInstance.screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
+
+      const newNode = {
+        id: `node_${+new Date()}`,
+        type,
+        position,
+        data: { label: label, subtext: 'Not Configured' },
+      };
+
+      setNodes((nds) => nds.concat(newNode));
+    },
+    [reactFlowInstance, setNodes]
+  );
+
+  const onDragOver = useCallback((event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const onConnect = useCallback((params) => setEdges((eds) => addEdge(params, eds)), [setEdges]);
+
+  // 2. Node Selection for Config Panel
+  const onNodeClick = (event, node) => setSelectedNode(node);
+
+  // 3. Update Node Data from Config Panel
+  const updateNodeData = (key, value) => {
+    if (!selectedNode) return;
+    setNodes((nds) =>
+      nds.map((n) => {
+        if (n.id === selectedNode.id) {
+          const newData = { ...n.data, [key]: value };
+          // Update visual subtext for better UX
+          if(key === 'model') newData.subtext = value; 
+          if(key === 'filename') newData.subtext = value;
+          return { ...n, data: newData };
+        }
+        return n;
+      })
+    );
+    setSelectedNode((prev) => ({ ...prev, data: { ...prev.data, [key]: value } }));
+  };
+
+  // 4. Mock Chat Execution
+  const handleChatSubmit = (e) => {
+    e.preventDefault();
+    if(!query.trim()) return;
+
+    setChatHistory(prev => [...prev, { role: 'user', content: query }]);
+    // In a real app, you would send 'nodes' and 'edges' to your FastAPI backend here
+    setTimeout(() => {
+      setChatHistory(prev => [...prev, { role: 'ai', content: `Processed: "${query}" through your ${nodes.length} nodes.` }]);
+    }, 1000);
+    setQuery('');
+  };
+
+  return (
+    <div className="app-layout">
+      {/* Header */}
+      <header className="header">
+        <div style={{display:'flex', alignItems:'center', gap:'10px'}}>
+           <div style={{background:'#2563eb', color:'white', padding:'4px 8px', borderRadius:'4px', fontWeight:'bold'}}>S</div>
+           <h2>GenAI Stack</h2>
+        </div>
+        <div className="header-actions">
+           <button className="btn btn-secondary" style={{display:'flex', gap:'5px'}}><Save size={16}/> Save</button>
+           <button className="btn btn-primary" onClick={() => setIsChatOpen(true)} style={{display:'flex', gap:'5px'}}>
+             <Play size={16}/> Chat with Stack
+           </button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        {/* Sidebar Component Library */}
+        <aside className="sidebar">
+          <h3 style={{margin:0, fontSize:'14px', color:'#999'}}>COMPONENTS</h3>
+          
+          <div className="sidebar-item" onDragStart={(event) => onDragStart(event, 'customInput', 'User Query')} draggable>
+            <MessageSquare size={18} /> <span>User Query</span>
+          </div>
+          
+          <div className="sidebar-item" onDragStart={(event) => onDragStart(event, 'customKB', 'Knowledge Base')} draggable>
+            <Database size={18} /> <span>Knowledge Base</span>
+          </div>
+
+          <div className="sidebar-item" onDragStart={(event) => onDragStart(event, 'customLLM', 'LLM Engine')} draggable>
+            <Bot size={18} /> <span>LLM Engine</span>
+          </div>
+
+          <div className="sidebar-item" onDragStart={(event) => onDragStart(event, 'customOutput', 'Output')} draggable>
+            <ArrowRightCircle size={18} /> <span>Output Component</span>
+          </div>
+        </aside>
+
+        {/* Canvas Area */}
+        <div className="canvas-area" ref={reactFlowWrapper}>
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onInit={setReactFlowInstance}
+            onDrop={onDrop}
+            onDragOver={onDragOver}
+            onNodeClick={onNodeClick}
+            nodeTypes={nodeTypes}
+            fitView
+          >
+            <Background color="#ccc" gap={20} />
+            <Controls />
+          </ReactFlow>
+        </div>
+
+        {/* Configuration Panel (Dynamic based on Selection) */}
+        {selectedNode && (
+          <aside className="config-panel">
+            <div style={{marginBottom:'20px', display:'flex', justifyContent:'space-between', alignItems:'center'}}>
+               <h3 style={{margin:0}}>Configuration</h3>
+               <button onClick={() => setSelectedNode(null)} style={{background:'none', border:'none', cursor:'pointer'}}><X size={16}/></button>
+            </div>
+            
+            <div className="config-section">
+               <span className="config-label">Component ID</span>
+               <input className="config-input" value={selectedNode.id} disabled style={{background:'#f3f4f6'}}/>
+            </div>
+
+            {selectedNode.type === 'customLLM' && (
+              <>
+                <div className="config-section">
+                  <span className="config-label">Model [cite: 112]</span>
+                  <select className="config-select" onChange={(e) => updateNodeData('model', e.target.value)}>
+                    <option value="gpt-4">GPT-4</option>
+                    <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+                    <option value="gemini-pro">Gemini Pro</option>
+                  </select>
+                </div>
+                <div className="config-section">
+                  <span className="config-label">API Key [cite: 113]</span>
+                  <input className="config-input" type="password" placeholder="sk-..." onChange={(e) => updateNodeData('apiKey', e.target.value)} />
+                </div>
+                <div className="config-section">
+                  <span className="config-label">System Prompt [cite: 117]</span>
+                  <textarea className="config-textarea" placeholder="You are a helpful assistant..." onChange={(e) => updateNodeData('prompt', e.target.value)} />
+                </div>
+              </>
+            )}
+
+            {selectedNode.type === 'customKB' && (
+              <div className="config-section">
+                <span className="config-label">Upload Document [cite: 108]</span>
+                <input className="config-input" type="file" onChange={(e) => updateNodeData('filename', e.target.files[0]?.name)} />
+                <div style={{fontSize:'12px', color:'#666', marginTop:'5px'}}>
+                   {selectedNode.data.filename ? `Selected: ${selectedNode.data.filename}` : 'No file selected'}
+                </div>
+              </div>
+            )}
+
+            {selectedNode.type === 'customOutput' && (
+              <div className="config-section">
+                <p style={{fontSize:'14px', color:'#666'}}>Displays the final response to the user in the chat interface.</p>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Chat Modal Overlay */}
+      {isChatOpen && (
+        <div className="chat-overlay">
+          <div className="chat-box">
+            <div className="chat-header">
+              <span>Chat with Stack</span>
+              <button onClick={() => setIsChatOpen(false)} style={{background:'none', border:'none', cursor:'pointer'}}><X size={20}/></button>
+            </div>
+            <div className="chat-history">
+              {chatHistory.map((msg, idx) => (
+                <div key={idx} className={`message ${msg.role}`}>
+                  {msg.content}
+                </div>
+              ))}
+              {chatHistory.length > 0 && chatHistory[chatHistory.length-1].role === 'user' && (
+                 <div style={{fontSize:'12px', color:'#999', fontStyle:'italic'}}>Thinking... [cite: 145]</div>
+              )}
+            </div>
+            <form className="chat-input" onSubmit={handleChatSubmit}>
+              <input 
+                value={query} 
+                onChange={(e) => setQuery(e.target.value)} 
+                placeholder="Type your query..." 
+              />
+              <button type="submit" className="btn btn-primary"><Send size={16}/></button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default () => (
+  <ReactFlowProvider>
+    <App />
+  </ReactFlowProvider>
+);
+3. How this meets your requirements
+
+UI Matches PDF: The sidebar, canvas, and property panel layout mirrors the "GenAI Stack" screenshots.
+
+Modular Components:
+
+
+User Query Component: Serves as the entry point.
+
+
+KnowledgeBase: Includes file upload UI for PDFs.
++1
+
+
+LLM Engine: Includes inputs for API Key, Model selection (GPT-4, Gemini), and Prompt.
++1
+
+
+Output: Visual endpoint for the flow.
+
+
+Chat Interface: A clean modal that functions as the final interaction point.
++1
+
+Drag & Drop: Fully functional using React Flow's onDrop and onDragOver API.

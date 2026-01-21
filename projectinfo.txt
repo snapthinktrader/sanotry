@@ -1,0 +1,330 @@
+Here is a structured workflow to tackle this assignment efficiently using your preferred stack (Antigravity/Claude Sonnet 3.5/DeepSite).
+
+Phase 1: Architecture & Backend Core (The Engine)
+Focus: Get the logic working before the UI.
+
+Project Initialization:
+
+Set up a monorepo: root/frontend, root/backend, root/docker.
+
+Initialize FastAPI with a clear structure (/routers, /services, /models).
+
+Set up PostgreSQL (using SQLAlchemy or SQLModel) and ChromaDB (running locally or via Docker).
+
+Define Data Models (Pydantic):
+
+Define the structure for a "Workflow" (Nodes and Edges).
+
+This is crucial: The frontend will send a JSON graph; the backend needs a standard schema to parse it.
+
+Core Services Implementation:
+
+Document Service: Implement PyMuPDF to read PDFs and an Embedding Service (OpenAI/Gemini) to chunk text and store vectors in ChromaDB.
+
+LLM Service: specific functions to call OpenAI or Gemini APIs.
+
+Orchestration Service: This is the hardest part. Write a "Graph Traversal" function that takes the node connections and executes them in order:
+
+Input: User Query
+
+Step 1: Check if connected to KnowledgeBase? If yes, query ChromaDB.
+
+Step 2: Pass Query + Retrieved Context to LLM Node.
+
+Step 3: Return LLM response to Output Node.
+
+Phase 2: Frontend Implementation (The Builder)
+Focus: Visualizing the logic using React Flow.
+
+Setup & DeepSite Design:
+
+Initialize React (Vite).
+
+Use DeepSite to generate the UI layout based on the Figma requirement (Sidebar left, Canvas middle, Config panel right).
+
+React Flow Integration:
+
+Install reactflow.
+
+Custom Nodes: Create 4 custom node components (QueryNode, KnowledgeNode, LLMNode, OutputNode). Visually differentiate them (different colors/icons).
+
+Drag & Drop: Implement the logic to drag an item from the sidebar and drop it onto the canvas.
+
+State Management:
+
+Use a store (Zustand or Redux) to manage the state of the nodes.
+
+Config Panel: When a node is clicked, the side panel should read the node's ID and allow editing its properties (e.g., selecting "GPT-4" for the LLM node).
+
+Phase 3: Integration & "Chat with Stack"
+Focus: Connecting the UI to the Engine.
+
+API Integration:
+
+Connect the "Upload PDF" button in the Knowledge Node to the FastAPI /upload endpoint.
+
+Connect the "Build Stack" button to a validation function (ensure the graph is connected correctly).
+
+The Chat Interface:
+
+Build a Chat Modal.
+
+When the user sends a message, POST the message AND the current graph configuration (JSON) to the backend /run_workflow endpoint.
+
+Display the streaming response or final text.
+
+Phase 4: DevOps & Deliverables
+Focus: Polishing for submission.
+
+Dockerization:
+
+Create a docker-compose.yml that spins up:
+
+Frontend (Nginx/Node)
+
+Backend (Uvicorn)
+
+Postgres
+
+ChromaDB
+
+Documentation:
+
+Create the Architecture Diagram.
+
+Record the demo video showing the "Happy Path": Drag Nodes -> Connect -> Upload PDF -> Chat -> Get Answer.
+
+Proposed Prompt Strategy for Claude (in Antigravity):
+Since you are using Cursor/Antigravity with Claude, use these specific prompts to speed up development:
+
+For Backend Graph Logic: "Create a Python class WorkflowEngine that takes a list of Nodes and Edges (adjacency list). It should have a method execute(user_query: str) that performs a BFS/DFS traversal to pass data from the Query Node to the LLM Node."
+
+For React Flow: "Generate a React Flow custom node component called LLMNode. It should have input handles on the left, output handles on the right, and a dropdown to select the model inside the node body."
+
+Would you like me to generate the docker-compose.yml file or the WorkflowEngine logic first?
+Here is the code for the two most critical parts of your stack. You can copy these directly into your project to get started.
+
+1. Backend: The Workflow Engine (workflow_engine.py)
+This is the core logic that translates the frontend "visual graph" into actual execution. Save this in your backend folder.
+
+I have structured it using Pydantic models so FastAPI can validate the JSON coming from React Flow automatically.
+
+Python
+
+from typing import List, Dict, Optional, Any
+from pydantic import BaseModel
+import networkx as nx
+
+# --- Data Models (Matches React Flow Structure) ---
+class NodeData(BaseModel):
+    label: str
+    config: Dict[str, Any] = {} # Stores things like "model_name", "pdf_id", "prompt"
+
+class Node(BaseModel):
+    id: str
+    type: str  # 'input', 'knowledgeBase', 'llmEngine', 'output'
+    data: NodeData
+
+class Edge(BaseModel):
+    id: str
+    source: str
+    target: str
+
+class WorkflowRequest(BaseModel):
+    nodes: List[Node]
+    edges: List[Edge]
+    user_query: str
+
+# --- The Engine Logic ---
+class WorkflowEngine:
+    def __init__(self, workflow: WorkflowRequest):
+        self.nodes = {node.id: node for node in workflow.nodes}
+        self.edges = workflow.edges
+        self.query = workflow.user_query
+        self.context = {}  # Stores data passed between nodes
+        self.graph = self._build_graph()
+
+    def _build_graph(self):
+        """Builds a NetworkX graph for traversal"""
+        G = nx.DiGraph()
+        for node in self.nodes.values():
+            G.add_node(node.id, type=node.type)
+        for edge in self.edges:
+            G.add_edge(edge.source, edge.target)
+        return G
+
+    async def execute(self):
+        """Traverses the graph and executes logic based on node type"""
+        # 1. Find the Start Node (Input Node)
+        try:
+            start_node_id = next(n_id for n_id, n in self.nodes.items() if n.type == 'inputNode')
+        except StopIteration:
+            return {"error": "No Input Node found"}
+
+        current_node_id = start_node_id
+        
+        # Simple linear traversal (BFS/DFS could be used for complex branching)
+        # For this assignment, we trace the path: Input -> [KB] -> LLM -> Output
+        visited_path = list(nx.dfs_preorder_nodes(self.graph, source=start_node_id))
+
+        results = {}
+        
+        for node_id in visited_path:
+            node = self.nodes[node_id]
+            node_type = node.type
+            
+            print(f"Executing Node: {node_type} ({node_id})")
+
+            if node_type == "inputNode":
+                # Pass the user query forward
+                results['query'] = self.query
+
+            elif node_type == "knowledgeBaseNode":
+                # TODO: Retrieve embeddings from ChromaDB here
+                # doc_id = node.data.config.get('document_id')
+                # context = chroma_service.query(results['query'])
+                print("--> Querying Vector DB...")
+                results['context'] = "Mock Context: This document discusses workflow automation."
+
+            elif node_type == "llmEngineNode":
+                # Combine Query + Context + Config Prompt
+                prompt = node.data.config.get('system_prompt', 'You are a helpful assistant.')
+                user_input = results.get('query', '')
+                context = results.get('context', '')
+                
+                # TODO: Call OpenAI/Gemini here
+                print(f"--> Calling LLM with Context: {context[:20]}...")
+                results['llm_response'] = f"Processed answer based on {context}"
+
+            elif node_type == "outputNode":
+                return {
+                    "final_response": results.get('llm_response', "No response generated"),
+                    "debug_path": visited_path
+                }
+
+        return {"error": "Workflow finished without hitting Output Node"}
+2. Infrastructure: docker-compose.yml
+This file sets up your database, vector store, and backend environment. Place this in your root directory.
+
+YAML
+
+version: '3.8'
+
+services:
+  # 1. Backend API (FastAPI)
+  backend:
+    build: ./backend
+    container_name: workflow_backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/workflow_db
+      - CHROMA_DB_HOST=chromadb
+      - CHROMA_DB_PORT=8000
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    depends_on:
+      - db
+      - chromadb
+    volumes:
+      - ./backend:/app  # Hot-reloading during dev
+
+  # 2. Frontend (React)
+  frontend:
+    build: ./frontend
+    container_name: workflow_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+  # 3. Database (PostgreSQL)
+  db:
+    image: postgres:15-alpine
+    container_name: workflow_postgres
+    restart: always
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=workflow_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # 4. Vector Store (ChromaDB)
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: workflow_chroma
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+
+volumes:
+  postgres_data:
+  chroma_data:
+  This prompt is optimized for DeepSite (or similar UI generators like v0.dev/Lovable) to produce a high-fidelity, code-ready design. It focuses on the "No-Code LLM Builder" aesthetic—clean, technical, and data-dense.
+
+The Prompt for DeepSite
+Copy and paste this into the DeepSite input:
+
+"Design a modern, full-screen 'No-Code LLM Workflow Builder' web application dashboard using a dark-themed, cyber-aesthetic interface (colors: deep charcoal #1a1a1a background, neon violet accents #7c3aed, and slate gray borders).
+
+Layout Structure:
+
+Left Sidebar (Component Library): Fixed width (250px). Contains a list of draggable cards representing nodes: 'User Query' (Entry), 'Knowledge Base' (PDF Upload), 'LLM Engine' (Brain), and 'Output' (Chat). Each card should have a distinct icon and a grip handle.
+
+Center Area (The Canvas): A large, infinite grid canvas with a dot pattern background. Show an example of a connected graph: A 'User Query' node connected to a 'Knowledge Base' node, which connects to an 'LLM Engine' node, finally pointing to an 'Output' node. The nodes should look like 'Cards' with input/output circles (handles) on the sides.
+
+Right Sidebar (Configuration Panel): Fixed width (300px). Shows settings for the currently selected node.
+
+Example state: If 'LLM Engine' is selected, show a dropdown for 'Model' (GPT-4, Gemini), a slider for 'Temperature', and a text area for 'System Prompt'.
+
+Top Header: Minimal height (60px). Contains the app logo (left), a status indicator (e.g., 'Draft' vs 'Deployed'), a 'Run/Build' button (Green), and a 'Chat Preview' button (Blue).
+
+Overlay Modal (Chat Preview): A floating chat interface (like ChatGPT) that slides in or pops up. It has a message history area and an input bar at the bottom.
+
+Visual Style: Use 'Inter' font. Use rounded corners (md). Buttons should have a subtle glow effect. The nodes on the canvas should have a header strip colored by type (e.g., Blue for Input, Orange for LLM)."
+
+Design Explanation & Component Breakdown
+Here is the breakdown of the specific pages and components mentioned in the prompt, so you know exactly what the AI is generating and why.
+
+1. The Workspace (Main Page)
+This is the single-page application (SPA) view where 90% of the user activity happens.
+
+The Canvas (React Flow Wrapper): This is the core "drop zone." The prompt requests a "dot pattern" background because it helps users align nodes visually.
+
+Draggable Nodes: These aren't just buttons; they are complex cards.
+
+Visual Cue: Colored headers help users distinguish logic at a glance (e.g., "Why is my flow failing? Oh, I connected an Output to an Input.").
+
+Handles: The small circles on the sides of nodes. Left = Input, Right = Output. This visual metaphor is standard in node-based editors (like Unreal Engine or Blender).
+
+2. The Configuration Panel (Right Sidebar)
+This component is dynamic. It changes based on what the user clicks on the canvas.
+
+Why it's separate: Putting all these settings inside the small node card on the canvas would clutter the view.
+
+Fields you need:
+
+Knowledge Node: File Upload Button (styled nicely), Chunk Size (number input).
+
+LLM Node: Select Menu (Provider), Toggle Switch (Web Search Enable/Disable).
+
+3. The Chat Modal (Overlay)
+Instead of navigating to a separate page to test the bot, a modal (popup) is better UX.
+
+Behavior: It allows the user to "Build" -> "Click Chat" -> "Test" -> "Close" -> "Tweak Graph" in seconds.
+
+UI Components:
+
+Message Bubble (User): Aligned right, distinct color.
+
+Message Bubble (Bot): Aligned left, neutral color, supports Markdown rendering.
+
+Thinking Indicator: A small animation showing the workflow is "processing" (important for long LLM waits).
